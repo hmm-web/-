@@ -1,1129 +1,806 @@
-// ★ここを自分のSupabaseのURLとAnon Keyに書き換える！
-const SUPABASE_URL = "https://cradkekjijhtgsexkgjt.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNyYWRrZWtqaWpodGdzZXhrZ2p0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyOTIzNjAsImV4cCI6MjExMjg2ODM2MH0.QwKnTXnxPdR6NJh7V-4B5ITFmvt6MVAy-zA8pc-BEEg";
-
-const STORAGE_BUCKET = "character-images";
-const LOCAL_CACHE_KEY = "sosaku_characters_supabase_cache_v1";
-const WORLDS_CACHE_KEY = "sosaku_worlds_supabase_cache_v1";
-
-const worldName = (w) => {
-  if (!w) return "";
-  if (typeof w === "string") return w;
-  if (typeof w === "object") return w.name || "";
-  return String(w);
-};
-
-const defaultWorlds = [
-  { id: null, name: "世界観A", sortOrder: 1 },
-  { id: null, name: "世界観B", sortOrder: 2 },
-  { id: null, name: "世界観C", sortOrder: 3 }
-];
-
-function normalizeWorlds(list) {
-  if (!Array.isArray(list)) return [...defaultWorlds];
-  const seen = new Set();
-  const out = [];
-  list.forEach((item, idx) => {
-    const name = worldName(item).trim();
-    if (!name || seen.has(name)) return;
-    seen.add(name);
-    out.push({
-      id: typeof item === "object" && item ? item.id ?? null : null,
-      name,
-      sortOrder: typeof item === "object" && item ? item.sortOrder ?? item.sort_order ?? idx + 1 : idx + 1
-    });
-  });
-  return out.length > 0 ? out : [...defaultWorlds];
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
-function saveWorldsCache(list) {
-  try {
-    localStorage.setItem(WORLDS_CACHE_KEY, JSON.stringify(normalizeWorlds(list)));
-  } catch (e) {
-    console.warn("世界観キャッシュ保存スキップ:", e);
-  }
+body {
+  font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+  background-color: #121215;
+  color: #f0f0f5;
+  padding: 20px;
 }
 
-function loadWorldsCache() {
-  try {
-    const raw = localStorage.getItem(WORLDS_CACHE_KEY);
-    if (raw) return normalizeWorlds(JSON.parse(raw));
-  } catch (e) {
-    console.warn("世界観キャッシュ読込失敗:", e);
-  }
-  return null;
+/* 左上の戻るボタン */
+.top-nav {
+  max-width: 800px;
+  margin: 0 auto 12px;
 }
 
-let worlds = loadWorldsCache() || [...defaultWorlds];
-
-// サンプルデータ（DBが空のときに初期投入するよ）
-const defaultCharacters = [
-  {
-    name: "サンプルキャラ1",
-    world: "世界観A",
-    age: "(21)",
-    birthday: "10月14日",
-    height: "178cm",
-    pronoun: "俺",
-    role: "王立騎士団・副隊長",
-    likes: "甘いもの、昼寝",
-    dislikes: "早起き、書類仕事",
-    icon: "images/icon1.png",
-    mainImage: "images/chara1.png",
-    description: "サンプルのキャラ設定だよ！\n左上の「編集する」からいつでも書き換えられるよ。",
-    links: [
-      {
-        title: "Skeb納品イラスト",
-        credit: "〇〇様",
-        url: "https://skeb.jp/"
-      }
-    ],
-    gallery: [
-      "images/gal1_1.png",
-      "images/gal1_2.png"
-    ]
-  }
-];
-
-const hasSupabaseConfig =
-  SUPABASE_URL.startsWith("https://") &&
-  !SUPABASE_URL.includes("あなたのプロジェクトID") &&
-  SUPABASE_ANON_KEY &&
-  !SUPABASE_ANON_KEY.includes("あなたのanonキー");
-
-const sb = hasSupabaseConfig
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-  : null;
-
-function saveLocalCache(list) {
-  try {
-    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(list));
-  } catch (e) {
-    console.warn("ローカルキャッシュ保存スキップ:", e);
-  }
+.back-btn {
+  display: inline-block;
+  text-decoration: none;
+  color: #b8b8c8;
+  background-color: #1e1e24;
+  border: 1px solid #3a3a45;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  transition: background-color 0.2s, color 0.2s;
 }
 
-function loadLocalCache() {
-  try {
-    const raw = localStorage.getItem(LOCAL_CACHE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) {
-    console.warn("ローカルキャッシュ読込失敗:", e);
-  }
-  return null;
+.back-btn:hover {
+  background-color: #2a2a33;
+  color: #ffffff;
 }
 
-function rowToCharacter(row) {
-  return {
-    id: row.id,
-    sortOrder: row.sort_order ?? 0,
-    name: row.name || "",
-    world: worldName(row.world),
-    age: row.age || "",
-    birthday: row.birthday || "",
-    height: row.height || "",
-    pronoun: row.pronoun || "",
-    role: row.role || "",
-    likes: row.likes || "",
-    dislikes: row.dislikes || "",
-    icon: row.icon || "",
-    mainImage: row.main_image || "",
-    description: row.description || "",
-    links: Array.isArray(row.links) ? row.links : [],
-    gallery: Array.isArray(row.gallery) ? row.gallery : []
-  };
+header {
+  text-align: center;
+  margin-bottom: 18px;
 }
 
-function characterToRow(chara, sortOrder = 0) {
-  const payload = {
-    sort_order: sortOrder,
-    name: chara.name,
-    world: worldName(chara.world),
-    age: chara.age || "",
-    birthday: chara.birthday || "",
-    height: chara.height || "",
-    pronoun: chara.pronoun || "",
-    role: chara.role || "",
-    likes: chara.likes || "",
-    dislikes: chara.dislikes || "",
-    icon: chara.icon || "",
-    main_image: chara.mainImage || "",
-    description: chara.description || "",
-    links: chara.links || [],
-    gallery: chara.gallery || []
-  };
-  if (chara.id) payload.id = chara.id;
-  return payload;
+/* 世界観タブバー（スッキリ一列） */
+.world-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 800px;
+  margin: 0 auto 24px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
 }
 
-let characters = (loadLocalCache() || [...defaultCharacters]).map((c) => ({
-  ...c,
-  world: worldName(c.world)
-}));
-let currentWorld = "ALL";
-let editingIndex = null;
-let activeModalIndex = null;
-let isSyncing = false;
-
-const grid = document.getElementById("chara-grid");
-const tabsContainer = document.getElementById("world-tabs");
-const worldSelect = document.getElementById("input-world");
-
-const modal = document.getElementById("modal");
-const overlay = document.getElementById("modal-overlay");
-const closeBtn = document.getElementById("modal-close");
-const modalEditBtn = document.getElementById("modal-edit-btn");
-const modalDeleteBtn = document.getElementById("modal-delete-btn");
-
-const addSection = document.getElementById("add-chara-section");
-const formTitle = document.getElementById("form-title");
-const closeFormBtn = document.getElementById("close-form-btn");
-const saveCharaBtn = document.getElementById("save-chara-btn");
-const resetStorageBtn = document.getElementById("reset-storage-btn");
-
-const linkInputsList = document.getElementById("link-inputs-list");
-const addLinkRowBtn = document.getElementById("add-link-row-btn");
-
-function getWorldNames() {
-  return worlds.map((w) => worldName(w)).filter(Boolean);
+.world-tabs::-webkit-scrollbar {
+  display: none;
 }
 
-// --- Supabase 読み込み・同期・Storageアップロード ---
-async function fetchWorldsFromSupabase() {
-  if (!sb) {
-    initWorlds();
-    return;
-  }
-
-  const { data, error } = await sb
-    .from("worlds")
-    .select("*")
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true });
-
-  if (error) {
-    console.warn("世界観テーブル未作成または読込エラー（ローカル維持）:", error.message);
-    initWorlds();
-    return;
-  }
-
-  if (Array.isArray(data) && data.length > 0) {
-    worlds = normalizeWorlds(data);
-    saveWorldsCache(worlds);
-  }
-
-  if (currentWorld !== "ALL" && !getWorldNames().includes(currentWorld)) {
-    currentWorld = "ALL";
-  }
-
-  initWorlds();
-  renderGrid();
+.world-tab {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #3a3a45;
+  background-color: #1a1a20;
+  color: #a8a8b8;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.2s;
 }
 
-async function fetchCharactersFromSupabase() {
-  if (!sb) {
-    renderGrid();
-    return;
-  }
-
-  const { data, error } = await sb
-    .from("characters")
-    .select("*")
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true });
-
-  if (error) {
-    console.error("Supabase読み込みエラー:", error);
-    renderGrid();
-    return;
-  }
-
-  if (!data || data.length === 0) {
-    const seedRows = defaultCharacters.map((c, idx) => characterToRow(c, idx));
-    const { data: inserted, error: seedError } = await sb
-      .from("characters")
-      .insert(seedRows)
-      .select();
-
-    if (!seedError && inserted) {
-      characters = inserted.map(rowToCharacter);
-    } else {
-      characters = [...defaultCharacters];
-    }
-  } else {
-    characters = data.map(rowToCharacter);
-  }
-
-  saveLocalCache(characters);
-  renderGrid();
+.world-tab:hover {
+  background-color: #262630;
+  color: #fff;
 }
 
-async function upsertCharacterToSupabase(chara, sortOrder) {
-  if (!sb) return chara;
-
-  const rowPayload = characterToRow(chara, sortOrder);
-  if (chara.id) {
-    const { data, error } = await sb
-      .from("characters")
-      .update(rowPayload)
-      .eq("id", chara.id)
-      .select()
-      .single();
-    if (error) throw error;
-    return rowToCharacter(data);
-  } else {
-    const { data, error } = await sb
-      .from("characters")
-      .insert(rowPayload)
-      .select()
-      .single();
-    if (error) throw error;
-    return rowToCharacter(data);
-  }
+.world-tab.active {
+  background-color: #f0f0f5;
+  color: #121215;
+  border-color: #f0f0f5;
+  font-weight: bold;
 }
 
-async function deleteCharacterFromSupabase(chara) {
-  if (!sb || !chara?.id) return;
-  const { error } = await sb
-    .from("characters")
-    .delete()
-    .eq("id", chara.id);
-  if (error) throw error;
+/* 追加・編集フォーム */
+.add-section {
+  max-width: 520px;
+  margin: 0 auto 28px;
+  background: #1c1c22;
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid #33333f;
 }
 
-async function uploadDataUrlToStorage(dataUrl, folder = "misc") {
-  if (!sb) return dataUrl;
-  if (!dataUrl || !dataUrl.startsWith("data:")) return dataUrl;
-
-  const res = await fetch(dataUrl);
-  const blob = await res.blob();
-  const ext = blob.type === "image/png" ? "png" : "jpg";
-  const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-  const { error } = await sb.storage
-    .from(STORAGE_BUCKET)
-    .upload(filePath, blob, {
-      contentType: blob.type || "image/jpeg",
-      upsert: false
-    });
-
-  if (error) throw error;
-
-  const { data } = sb.storage
-    .from(STORAGE_BUCKET)
-    .getPublicUrl(filePath);
-
-  return data.publicUrl;
+.form-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #33333f;
+  padding-bottom: 8px;
 }
 
-// --- ギャラリー拡大表示 ---
-const lightbox = document.getElementById("lightbox");
-const lightboxOverlay = document.getElementById("lightbox-overlay");
-const lightboxClose = document.getElementById("lightbox-close");
-const lightboxImg = document.getElementById("lightbox-img");
-const lightboxPrev = document.getElementById("lightbox-prev");
-const lightboxNext = document.getElementById("lightbox-next");
-const lightboxCounter = document.getElementById("lightbox-counter");
-
-let lightboxState = {
-  images: [],
-  currentIndex: 0,
-  touchStartX: 0
-};
-
-function updateLightboxView() {
-  const total = lightboxState.images.length;
-  if (total === 0) return;
-
-  lightboxImg.src = lightboxState.images[lightboxState.currentIndex];
-  lightboxCounter.textContent = `${lightboxState.currentIndex + 1} / ${total}`;
-
-  if (total <= 1) {
-    lightboxPrev.classList.add("hidden");
-    lightboxNext.classList.add("hidden");
-  } else {
-    lightboxPrev.classList.remove("hidden");
-    lightboxNext.classList.remove("hidden");
-  }
+.form-header h2 {
+  font-size: 1.05rem;
 }
 
-function openLightbox(images, startIndex = 0) {
-  if (!images || images.length === 0) return;
-  lightboxState.images = images;
-  lightboxState.currentIndex = startIndex;
-  updateLightboxView();
-  lightbox.classList.remove("hidden");
+.icon-close-btn {
+  background: none;
+  border: none;
+  color: #a0a0b0;
+  font-size: 1.3rem;
+  cursor: pointer;
 }
 
-function closeLightbox() {
-  lightbox.classList.add("hidden");
-  lightboxImg.src = "";
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
-function showPrevImage() {
-  const total = lightboxState.images.length;
-  if (total <= 1) return;
-  lightboxState.currentIndex = (lightboxState.currentIndex - 1 + total) % total;
-  updateLightboxView();
+.form-group {
+  margin-bottom: 12px;
 }
 
-function showNextImage() {
-  const total = lightboxState.images.length;
-  if (total <= 1) return;
-  lightboxState.currentIndex = (lightboxState.currentIndex + 1) % total;
-  updateLightboxView();
+.form-group label {
+  display: block;
+  font-size: 0.8rem;
+  color: #b0b0c0;
+  margin-bottom: 4px;
 }
 
-lightboxPrev?.addEventListener("click", (e) => {
-  e.stopPropagation();
-  showPrevImage();
-});
-
-lightboxNext?.addEventListener("click", (e) => {
-  e.stopPropagation();
-  showNextImage();
-});
-
-lightboxClose?.addEventListener("click", closeLightbox);
-lightboxOverlay?.addEventListener("click", closeLightbox);
-
-lightboxImg?.addEventListener("touchstart", (e) => {
-  lightboxState.touchStartX = e.changedTouches[0].screenX;
-}, { passive: true });
-
-lightboxImg?.addEventListener("touchend", (e) => {
-  const diff = e.changedTouches[0].screenX - lightboxState.touchStartX;
-  if (Math.abs(diff) > 40) {
-    if (diff > 0) showPrevImage();
-    else showNextImage();
-  }
-}, { passive: true });
-
-document.addEventListener("keydown", (e) => {
-  if (!lightbox || lightbox.classList.contains("hidden")) return;
-  if (e.key === "Escape") closeLightbox();
-  else if (e.key === "ArrowLeft") showPrevImage();
-  else if (e.key === "ArrowRight") showNextImage();
-});
-
-// --- リンク入力欄 ---
-function addLinkInputRow(data = { title: "", credit: "", url: "" }) {
-  const row = document.createElement("div");
-  row.className = "link-input-card";
-  row.innerHTML = `
-    <div class="link-input-top">
-      <input type="text" class="link-title" placeholder="タイトル（例：Skeb納品 / 誕生日イラスト）" value="${data.title || ""}">
-      <button type="button" class="remove-link-btn">削除</button>
-    </div>
-    <input type="text" class="link-credit" placeholder="作者・メモ（例：〇〇様 / Skeb）" value="${data.credit || ""}">
-    <input type="url" class="link-url" placeholder="URL（例：https://skeb.jp/...）" value="${data.url || ""}">
-  `;
-  row.querySelector(".remove-link-btn").addEventListener("click", () => {
-    row.remove();
-  });
-  linkInputsList.appendChild(row);
+.form-group input[type="text"],
+.form-group input[type="url"],
+.form-group select,
+.form-group textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #3a3a45;
+  border-radius: 6px;
+  background-color: #121215;
+  color: #f0f0f5;
+  font-size: 0.9rem;
 }
 
-addLinkRowBtn?.addEventListener("click", () => addLinkInputRow());
-
-function collectLinksFromForm() {
-  const rows = Array.from(linkInputsList.querySelectorAll(".link-input-card"));
-  return rows
-    .map((row) => ({
-      title: row.querySelector(".link-title").value.trim(),
-      credit: row.querySelector(".link-credit").value.trim(),
-      url: row.querySelector(".link-url").value.trim()
-    }))
-    .filter((item) => item.url !== "" || item.title !== "");
+/* カスタム写真選択ボタン */
+.hidden-file {
+  display: none;
 }
 
-// --- 正方形アイコンのトリミング ---
-const iconInput = document.getElementById("input-icon");
-const cropperArea = document.getElementById("cropper-area");
-const cropBox = document.getElementById("crop-box");
-const cropPreviewImg = document.getElementById("crop-preview-img");
-const cropZoom = document.getElementById("crop-zoom");
-
-let cropState = {
-  loaded: false,
-  img: null,
-  baseScale: 1,
-  zoom: 1,
-  offsetX: 0,
-  offsetY: 0,
-  dragging: false,
-  startX: 0,
-  startY: 0
-};
-
-function resetCropper() {
-  cropState.loaded = false;
-  cropState.img = null;
-  if (cropperArea) cropperArea.style.display = "none";
-  if (cropPreviewImg) cropPreviewImg.src = "";
+.photo-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
-function updateCropPreview() {
-  if (!cropState.loaded || !cropState.img) return;
-  const boxSize = 180;
-  const scale = cropState.baseScale * cropState.zoom;
-  const dispW = cropState.img.width * scale;
-  const dispH = cropState.img.height * scale;
-
-  const minX = boxSize - dispW;
-  const minY = boxSize - dispH;
-  cropState.offsetX = Math.min(0, Math.max(minX, cropState.offsetX));
-  cropState.offsetY = Math.min(0, Math.max(minY, cropState.offsetY));
-
-  cropPreviewImg.style.width = `${dispW}px`;
-  cropPreviewImg.style.height = `${dispH}px`;
-  cropPreviewImg.style.transform = `translate(${cropState.offsetX}px, ${cropState.offsetY}px)`;
+.photo-btn {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background-color: #252530;
+  color: #f0f0f5;
+  border: 1px solid #424252;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background-color 0.2s;
+  margin-bottom: 0 !important;
 }
 
-iconInput?.addEventListener("change", () => {
-  const file = iconInput.files[0];
-  document.getElementById("name-icon").textContent = file ? file.name : "選択されていません";
-  if (!file) {
-    resetCropper();
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const boxSize = 180;
-      const baseScale = Math.max(boxSize / img.width, boxSize / img.height);
-      cropState.loaded = true;
-      cropState.img = img;
-      cropState.baseScale = baseScale;
-      cropState.zoom = 1;
-      cropZoom.value = "1";
-      cropState.offsetX = (boxSize - img.width * baseScale) / 2;
-      cropState.offsetY = (boxSize - img.height * baseScale) / 2;
-
-      cropPreviewImg.src = reader.result;
-      cropperArea.style.display = "block";
-      updateCropPreview();
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
-});
-
-cropZoom?.addEventListener("input", () => {
-  if (!cropState.loaded) return;
-  const boxSize = 180;
-  const oldScale = cropState.baseScale * cropState.zoom;
-  const centerX = (boxSize / 2 - cropState.offsetX) / oldScale;
-  const centerY = (boxSize / 2 - cropState.offsetY) / oldScale;
-
-  cropState.zoom = parseFloat(cropZoom.value);
-  const newScale = cropState.baseScale * cropState.zoom;
-  cropState.offsetX = boxSize / 2 - centerX * newScale;
-  cropState.offsetY = boxSize / 2 - centerY * newScale;
-  updateCropPreview();
-});
-
-cropBox?.addEventListener("pointerdown", (e) => {
-  if (!cropState.loaded) return;
-  cropState.dragging = true;
-  cropState.startX = e.clientX - cropState.offsetX;
-  cropState.startY = e.clientY - cropState.offsetY;
-  cropBox.setPointerCapture(e.pointerId);
-});
-
-cropBox?.addEventListener("pointermove", (e) => {
-  if (!cropState.dragging) return;
-  cropState.offsetX = e.clientX - cropState.startX;
-  cropState.offsetY = e.clientY - cropState.startY;
-  updateCropPreview();
-});
-
-cropBox?.addEventListener("pointerup", () => {
-  cropState.dragging = false;
-});
-
-function getCroppedIconDataUrl(outputSize = 500, quality = 0.86) {
-  const boxSize = 180;
-  const scale = cropState.baseScale * cropState.zoom;
-  const sx = -cropState.offsetX / scale;
-  const sy = -cropState.offsetY / scale;
-  const sSize = boxSize / scale;
-
-  const canvas = document.createElement("canvas");
-  canvas.width = outputSize;
-  canvas.height = outputSize;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(cropState.img, sx, sy, sSize, sSize, 0, 0, outputSize, outputSize);
-  return canvas.toDataURL("image/jpeg", quality);
+.photo-btn:hover {
+  background-color: #323240;
 }
 
-document.getElementById("input-main")?.addEventListener("change", (e) => {
-  const f = e.target.files[0];
-  document.getElementById("name-main").textContent = f ? f.name : "選択されていません";
-});
-
-document.getElementById("input-gallery")?.addEventListener("change", (e) => {
-  const files = Array.from(e.target.files || []);
-  const label = document.getElementById("name-gallery");
-  if (files.length === 0) label.textContent = "選択されていません";
-  else if (files.length === 1) label.textContent = files[0].name;
-  else label.textContent = `${files.length}枚選択中`;
-});
-
-// --- 世界観タブ ---
-function initWorlds() {
-  if (!tabsContainer || !worldSelect) return;
-  tabsContainer.innerHTML = "";
-  worldSelect.innerHTML = "";
-
-  const allTab = document.createElement("button");
-  allTab.type = "button";
-  allTab.className = "world-tab" + (currentWorld === "ALL" ? " active" : "");
-  allTab.textContent = "ALL";
-  allTab.addEventListener("click", () => {
-    currentWorld = "ALL";
-    initWorlds();
-    renderGrid();
-  });
-  tabsContainer.appendChild(allTab);
-
-  worlds.forEach((w) => {
-    const label = worldName(w);
-    if (!label) return;
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "world-tab" + (currentWorld === label ? " active" : "");
-    btn.textContent = label;
-    btn.addEventListener("click", () => {
-      currentWorld = label;
-      initWorlds();
-      renderGrid();
-    });
-    tabsContainer.appendChild(btn);
-
-    const opt = document.createElement("option");
-    opt.value = label;
-    opt.textContent = label;
-    worldSelect.appendChild(opt);
-  });
+.photo-filename {
+  font-size: 0.8rem;
+  color: #9898aa;
+  word-break: break-all;
 }
 
-// --- 一覧描画 ---
-function renderGrid() {
-  if (!grid) return;
-  grid.innerHTML = "";
-  characters.forEach((chara, index) => {
-    const cWorld = worldName(chara.world);
-    if (currentWorld !== "ALL" && cWorld !== currentWorld) return;
-
-    const card = document.createElement("div");
-    card.className = "chara-card";
-    card.innerHTML = `
-      <img src="${chara.icon || ""}" alt="${chara.name || ""}">
-      <div class="name">${chara.name || ""}</div>
-    `;
-    card.addEventListener("click", () => openModal(index));
-    grid.appendChild(card);
-  });
-
-  const addCard = document.createElement("div");
-  addCard.className = "chara-card";
-  addCard.innerHTML = `
-    <div class="add-card-box">＋</div>
-    <div class="name" style="color: #88889a;">追加</div>
-  `;
-  addCard.addEventListener("click", () => openAddForm());
-  grid.appendChild(addCard);
+/* リンク入力行（フォーム内） */
+.link-inputs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
-// --- フォーム開閉 ---
-function clearFormInputs() {
-  [
-    "input-name", "input-age", "input-birthday", "input-height",
-    "input-pronoun", "input-role", "input-likes", "input-dislikes",
-    "input-desc", "input-icon", "input-main", "input-gallery"
-  ].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.value = "";
-  });
-  document.getElementById("name-icon").textContent = "選択されていません";
-  document.getElementById("name-main").textContent = "選択されていません";
-  document.getElementById("name-gallery").textContent = "選択されていません";
-  linkInputsList.innerHTML = "";
-  resetCropper();
+.link-input-card {
+  background-color: #141419;
+  border: 1px solid #2e2e3a;
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-function openAddForm() {
-  editingIndex = null;
-  clearFormInputs();
-  formTitle.textContent = "キャラ追加";
-  saveCharaBtn.textContent = "一覧に追加する";
-  if (currentWorld !== "ALL" && getWorldNames().includes(currentWorld)) {
-    worldSelect.value = currentWorld;
-  }
-  addSection.style.display = "block";
-  addSection.scrollIntoView({ behavior: "smooth" });
+.link-input-top {
+  display: flex;
+  gap: 6px;
 }
 
-function openEditForm(index) {
-  const chara = characters[index];
-  if (!chara) return;
-
-  editingIndex = index;
-  clearFormInputs();
-
-  formTitle.textContent = `「${chara.name}」を編集`;
-  saveCharaBtn.textContent = "変更を保存する";
-
-  document.getElementById("input-name").value = chara.name || "";
-  const cWorld = worldName(chara.world);
-  if (cWorld && getWorldNames().includes(cWorld)) {
-    worldSelect.value = cWorld;
-  }
-  document.getElementById("input-age").value = chara.age || "";
-  document.getElementById("input-birthday").value = chara.birthday || "";
-  document.getElementById("input-height").value = chara.height || "";
-  document.getElementById("input-pronoun").value = chara.pronoun || "";
-  document.getElementById("input-role").value = chara.role || "";
-  document.getElementById("input-likes").value = chara.likes || "";
-  document.getElementById("input-dislikes").value = chara.dislikes || "";
-  document.getElementById("input-desc").value = chara.description || "";
-
-  (chara.links || []).forEach((link) => addLinkInputRow(link));
-
-  document.getElementById("name-icon").textContent = "現在の画像を維持（変更する場合は選択）";
-  document.getElementById("name-main").textContent = "現在の画像を維持（変更する場合は選択）";
-  document.getElementById("name-gallery").textContent = `現在 ${(chara.gallery || []).length}枚（追加する場合は選択）`;
-
-  closeModal();
-  addSection.style.display = "block";
-  addSection.scrollIntoView({ behavior: "smooth" });
+.link-input-top input {
+  flex: 1;
 }
 
-// --- 詳細モーダル ---
-function openModal(index) {
-  const chara = characters[index];
-  if (!chara) return;
-  activeModalIndex = index;
-
-  document.getElementById("detail-img").src = chara.mainImage || chara.icon || "";
-  document.getElementById("detail-name").textContent = chara.name || "";
-  document.getElementById("detail-age").textContent = chara.age || "";
-  document.getElementById("detail-desc").textContent = chara.description || "";
-
-  const badge = document.getElementById("detail-world-badge");
-  const cWorld = worldName(chara.world);
-  if (cWorld) {
-    badge.textContent = cWorld;
-    badge.style.display = "inline-block";
-  } else {
-    badge.style.display = "none";
-  }
-
-  const profileItems = [
-    { label: "誕生日", value: chara.birthday },
-    { label: "身長", value: chara.height },
-    { label: "一人称", value: chara.pronoun },
-    { label: "所属・職業", value: chara.role },
-    { label: "好きなもの", value: chara.likes },
-    { label: "苦手なもの", value: chara.dislikes }
-  ];
-
-  const tbody = document.getElementById("profile-tbody");
-  tbody.innerHTML = "";
-  profileItems.forEach((item) => {
-    if (item.value && item.value.trim() !== "") {
-      const tr = document.createElement("tr");
-      tr.innerHTML = `<th>${item.label}</th><td>${item.value}</td>`;
-      tbody.appendChild(tr);
-    }
-  });
-
-  const linksSection = document.getElementById("detail-links-section");
-  const linksList = document.getElementById("links-list");
-  linksList.innerHTML = "";
-  const validLinks = (chara.links || []).filter((l) => l.url || l.title);
-
-  if (validLinks.length > 0) {
-    linksSection.style.display = "block";
-    validLinks.forEach((link) => {
-      const a = document.createElement("a");
-      a.className = "artwork-link-card";
-      a.href = link.url || "#";
-      if (link.url) {
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-      }
-      a.innerHTML = `
-        <div class="artwork-link-info">
-          <span class="artwork-link-title">${link.title || link.url}</span>
-          ${link.credit ? `<span class="artwork-link-credit">${link.credit}</span>` : ""}
-        </div>
-        <span class="artwork-link-arrow">↗</span>
-      `;
-      linksList.appendChild(a);
-    });
-  } else {
-    linksSection.style.display = "none";
-  }
-
-  const gallerySection = document.getElementById("detail-gallery-section");
-  const galleryGrid = document.getElementById("gallery-grid");
-  galleryGrid.innerHTML = "";
-  const galleryImages = chara.gallery || [];
-
-  if (galleryImages.length > 0) {
-    gallerySection.style.display = "block";
-    galleryImages.forEach((imgSrc, imgIndex) => {
-      const img = document.createElement("img");
-      img.src = imgSrc;
-      img.addEventListener("click", () => openLightbox(galleryImages, imgIndex));
-      galleryGrid.appendChild(img);
-    });
-  } else {
-    gallerySection.style.display = "none";
-  }
-
-  modal.classList.remove("hidden");
+.remove-link-btn {
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #4a2e33;
+  background-color: #26181b;
+  color: #e5989b;
+  font-size: 0.8rem;
+  cursor: pointer;
 }
 
-function closeModal() {
-  modal?.classList.add("hidden");
-  activeModalIndex = null;
+.add-row-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px dashed #424255;
+  background-color: #18181f;
+  color: #b8b8cc;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all 0.2s;
 }
 
-closeBtn?.addEventListener("click", closeModal);
-overlay?.addEventListener("click", closeModal);
-
-modalEditBtn?.addEventListener("click", () => {
-  if (activeModalIndex !== null) {
-    openEditForm(activeModalIndex);
-  }
-});
-
-modalDeleteBtn?.addEventListener("click", async () => {
-  if (activeModalIndex === null || isSyncing) return;
-  const target = characters[activeModalIndex];
-  if (!confirm(`「${target.name}」を削除してもいい？`)) return;
-
-  isSyncing = true;
-  try {
-    await deleteCharacterFromSupabase(target);
-    characters.splice(activeModalIndex, 1);
-    saveLocalCache(characters);
-    closeModal();
-    renderGrid();
-  } catch (e) {
-    console.error("削除エラー:", e);
-    alert("Supabaseからの削除に失敗しちゃった…通信やポリシーを確認してみてね！");
-  } finally {
-    isSyncing = false;
-  }
-});
-
-closeFormBtn?.addEventListener("click", () => {
-  editingIndex = null;
-  addSection.style.display = "none";
-});
-
-function fileToResizedDataUrl(file, maxSize = 800, quality = 0.82) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxSize || height > maxSize) {
-          if (width > height) {
-            height = Math.round((height * maxSize) / width);
-            width = maxSize;
-          } else {
-            width = Math.round((width * maxSize) / height);
-            height = maxSize;
-          }
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.onerror = reject;
-      img.src = reader.result;
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
+.add-row-btn:hover {
+  border-color: #777790;
+  color: #fff;
 }
 
-// --- 保存ボタン ---
-saveCharaBtn?.addEventListener("click", async () => {
-  if (isSyncing) return;
-
-  const name = document.getElementById("input-name").value.trim();
-  const world = worldName(document.getElementById("input-world").value);
-  const age = document.getElementById("input-age").value.trim();
-  const birthday = document.getElementById("input-birthday").value.trim();
-  const height = document.getElementById("input-height").value.trim();
-  const pronoun = document.getElementById("input-pronoun").value.trim();
-  const role = document.getElementById("input-role").value.trim();
-  const likes = document.getElementById("input-likes").value.trim();
-  const dislikes = document.getElementById("input-dislikes").value.trim();
-  const desc = document.getElementById("input-desc").value;
-  const links = collectLinksFromForm();
-
-  const mainFile = document.getElementById("input-main").files[0];
-  const galleryFiles = Array.from(document.getElementById("input-gallery").files || []);
-
-  if (!name) {
-    alert("なまえを入れてね！");
-    return;
-  }
-
-  isSyncing = true;
-  const originalBtnText = saveCharaBtn.textContent;
-  saveCharaBtn.textContent = "同期中...";
-  saveCharaBtn.disabled = true;
-
-  try {
-    const prev = editingIndex !== null ? characters[editingIndex] : null;
-
-    let iconUrl = prev ? prev.icon : "images/icon1.png";
-    if (cropState.loaded && cropState.img) {
-      const croppedDataUrl = getCroppedIconDataUrl(500, 0.86);
-      iconUrl = await uploadDataUrlToStorage(croppedDataUrl, "icons");
-    }
-
-    let mainUrl = prev ? prev.mainImage : iconUrl;
-    if (mainFile) {
-      const resizedMain = await fileToResizedDataUrl(mainFile, 900, 0.85);
-      mainUrl = await uploadDataUrlToStorage(resizedMain, "main");
-    } else if (!prev && cropState.loaded && iconInput.files[0]) {
-      const rawMain = await fileToResizedDataUrl(iconInput.files[0], 900, 0.85);
-      mainUrl = await uploadDataUrlToStorage(rawMain, "main");
-    }
-
-    const uploadedGalleryUrls = await Promise.all(
-      galleryFiles.map(async (f) => {
-        const resized = await fileToResizedDataUrl(f, 800, 0.8);
-        return uploadDataUrlToStorage(resized, "gallery");
-      })
-    );
-    const galleryUrls = prev
-      ? [...(prev.gallery || []), ...uploadedGalleryUrls]
-      : uploadedGalleryUrls;
-
-    const targetIndex = editingIndex !== null ? editingIndex : characters.length;
-    const draftCharacter = {
-      id: prev?.id,
-      name,
-      world,
-      age,
-      birthday,
-      height,
-      pronoun,
-      role,
-      likes,
-      dislikes,
-      icon: iconUrl,
-      mainImage: mainUrl,
-      description: desc,
-      links,
-      gallery: galleryUrls
-    };
-
-    const savedCharacter = await upsertCharacterToSupabase(draftCharacter, targetIndex);
-
-    if (editingIndex !== null) {
-      characters[editingIndex] = savedCharacter;
-    } else {
-      characters.push(savedCharacter);
-    }
-
-    saveLocalCache(characters);
-    renderGrid();
-    clearFormInputs();
-    editingIndex = null;
-    addSection.style.display = "none";
-  } catch (e) {
-    console.error("Supabase保存エラー:", e);
-    alert("Supabaseへの保存に失敗しちゃった…URL・APIキー・SQLポリシーを確認してみてね！");
-  } finally {
-    isSyncing = false;
-    saveCharaBtn.textContent = originalBtnText;
-    saveCharaBtn.disabled = false;
-  }
-});
-
-// 初期データに戻す
-resetStorageBtn?.addEventListener("click", async () => {
-  if (isSyncing) return;
-  if (!confirm("Supabaseに保存されているキャラデータをリセットして初期サンプルに戻す？")) return;
-
-  isSyncing = true;
-  try {
-    if (sb) {
-      const { error: delError } = await sb
-        .from("characters")
-        .delete()
-        .not("id", "is", null);
-      if (delError) throw delError;
-
-      const seedRows = defaultCharacters.map((c, idx) => characterToRow(c, idx));
-      const { data: inserted, error: insError } = await sb
-        .from("characters")
-        .insert(seedRows)
-        .select();
-      if (insError) throw insError;
-
-      characters = (inserted || []).map(rowToCharacter);
-    } else {
-      characters = [...defaultCharacters];
-    }
-
-    saveLocalCache(characters);
-    renderGrid();
-  } catch (e) {
-    console.error("リセットエラー:", e);
-    alert("リセットに失敗しちゃった…！");
-  } finally {
-    isSyncing = false;
-  }
-});
-
-// --- 三本線メニュー（重複防止＋世界観CRUD） ---
-function setupWorldHamburgerMenu() {
-  if (!tabsContainer) return;
-
-  document.querySelectorAll("#world-menu-btn, .world-menu-btn, #world-hamburger-wrap").forEach((el) => el.remove());
-
-  const parent = tabsContainer.parentElement;
-  if (!parent) return;
-
-  parent.style.display = "flex";
-  parent.style.alignItems = "center";
-  parent.style.gap = "8px";
-  parent.style.position = "relative";
-  tabsContainer.style.flex = "1";
-  tabsContainer.style.minWidth = "0";
-
-  const wrap = document.createElement("div");
-  wrap.id = "world-hamburger-wrap";
-  wrap.style.cssText = "position:relative;flex:0 0 auto;z-index:60;";
-
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.textContent = "☰";
-  btn.setAttribute("aria-label", "世界観メニュー");
-  btn.style.cssText =
-    "width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:#22252e;color:#fff;cursor:pointer;";
-
-  const menu = document.createElement("div");
-  menu.style.cssText =
-    "display:none;position:fixed;z-index:9999;min-width:170px;padding:6px;border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:#181a20;box-shadow:0 12px 28px rgba(0,0,0,0.5);flex-direction:column;gap:2px;";
-
-  const positionMenu = () => {
-    const r = btn.getBoundingClientRect();
-    menu.style.top = `${Math.round(r.bottom + 6)}px`;
-    menu.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
-  };
-
-  const addItem = (label, danger, fn) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = label;
-    b.style.cssText = `padding:10px 12px;border:0;border-radius:8px;background:transparent;color:${danger ? "#ff7b7b" : "#fff"};text-align:left;cursor:pointer;`;
-    b.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      menu.style.display = "none";
-      await fn();
-    });
-    menu.appendChild(b);
-  };
-
-  addItem("＋ 世界観を追加", false, async () => {
-    const name = prompt("新しい世界観の名前")?.trim();
-    if (!name || getWorldNames().includes(name)) return;
-    const nextOrder = worlds.length + 1;
-    let newId = null;
-    if (sb) {
-      const { data, error } = await sb
-        .from("worlds")
-        .insert({ name, sort_order: nextOrder })
-        .select()
-        .single();
-      if (!error && data) newId = data.id;
-    }
-    worlds.push({ id: newId, name, sortOrder: nextOrder });
-    saveWorldsCache(worlds);
-    currentWorld = name;
-    initWorlds();
-    renderGrid();
-  });
-
-  addItem("名前を変更", false, async () => {
-    if (currentWorld === "ALL") return alert("変更したい世界観タブを選んでね！");
-    const nextName = prompt(`「${currentWorld}」の新しい名前`, currentWorld)?.trim();
-    if (!nextName || nextName === currentWorld) return;
-    const oldName = currentWorld;
-    const target = worlds.find((w) => worldName(w) === oldName);
-    if (target) target.name = nextName;
-    characters.forEach((c) => {
-      if (worldName(c.world) === oldName) c.world = nextName;
-    });
-    saveWorldsCache(worlds);
-    saveLocalCache(characters);
-    if (sb) {
-      if (target?.id) await sb.from("worlds").update({ name: nextName }).eq("id", target.id);
-      else await sb.from("worlds").update({ name: nextName }).eq("name", oldName);
-      await sb.from("characters").update({ world: nextName }).eq("world", oldName);
-    }
-    currentWorld = nextName;
-    initWorlds();
-    renderGrid();
-  });
-
-  addItem("削除", true, async () => {
-    if (currentWorld === "ALL") return alert("削除したい世界観タブを選んでね！");
-    const targetName = currentWorld;
-    if (!confirm(`「${targetName}」を削除する？（キャラは消えないよ）`)) return;
-    const target = worlds.find((w) => worldName(w) === targetName);
-    worlds = worlds.filter((w) => worldName(w) !== targetName);
-    saveWorldsCache(worlds);
-    if (sb) {
-      if (target?.id) await sb.from("worlds").delete().eq("id", target.id);
-      else await sb.from("worlds").delete().eq("name", targetName);
-    }
-    currentWorld = "ALL";
-    initWorlds();
-    renderGrid();
-  });
-
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const open = menu.style.display === "flex";
-    if (open) {
-      menu.style.display = "none";
-    } else {
-      positionMenu();
-      menu.style.display = "flex";
-    }
-  });
-
-  document.addEventListener("click", () => {
-    menu.style.display = "none";
-  });
-
-  wrap.appendChild(btn);
-  document.body.appendChild(menu);
-  parent.appendChild(wrap);
+/* アイコンの正方形トリミング枠 */
+.cropper-area {
+  margin-top: 12px;
+  padding: 12px;
+  background-color: #141418;
+  border: 1px solid #2e2e38;
+  border-radius: 10px;
+  text-align: center;
 }
 
-initWorlds();
-setupWorldHamburgerMenu();
-renderGrid();
-fetchWorldsFromSupabase();
-fetchCharactersFromSupabase();
+.cropper-hint {
+  font-size: 0.75rem;
+  color: #9898aa;
+  margin-bottom: 8px;
+}
+
+.crop-box {
+  position: relative;
+  width: 180px;
+  height: 180px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 2px solid #6c6c88;
+  background-color: #0d0d10;
+  cursor: grab;
+  touch-action: none;
+}
+
+.crop-box:active {
+  cursor: grabbing;
+}
+
+.crop-box img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  max-width: none;
+}
+
+.crop-zoom-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: #a0a0b0;
+  font-size: 0.9rem;
+}
+
+.crop-zoom-row input[type="range"] {
+  width: 150px;
+  accent-color: #8888aa;
+}
+
+.form-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.primary-btn {
+  flex: 1;
+  padding: 10px;
+  border: none;
+  border-radius: 8px;
+  background: #4e4e6a;
+  color: #fff;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.primary-btn:hover {
+  background: #606082;
+}
+
+.secondary-btn {
+  padding: 10px 12px;
+  border: 1px solid #3a3a45;
+  border-radius: 8px;
+  background: #222228;
+  color: #ccc;
+  cursor: pointer;
+}
+
+/* 一覧のグリッド（中央寄せ・横2列） */
+.chara-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.chara-card {
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.2s;
+}
+
+.chara-card:hover {
+  transform: translateY(-3px);
+}
+
+.chara-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 12px;
+  background-color: #1c1c22;
+  border: 1px solid #2e2e38;
+}
+
+.chara-card .name {
+  margin-top: 8px;
+  font-weight: bold;
+  font-size: 0.9rem;
+  color: #f0f0f5;
+}
+
+/* キャラ画像の横に並ぶ「＋」カード */
+.add-card-box {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  background-color: transparent;
+  border: 1px dashed #3a3a48;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.8rem;
+  font-weight: 300;
+  color: #7a7a8e;
+  transition: all 0.2s;
+}
+
+.chara-card:hover .add-card-box {
+  border-color: #88889e;
+  color: #ffffff;
+  background-color: #18181e;
+}
+
+/* 詳細モーダル */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+}
+
+.modal.hidden {
+  display: none;
+}
+
+.modal-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.modal-content {
+  position: relative;
+  background: #1c1c22;
+  color: #f0f0f5;
+  border: 1px solid #33333f;
+  width: 100%;
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 16px;
+  padding: 20px 24px 24px;
+  z-index: 101;
+}
+
+.modal-top-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.modal-edit-group {
+  display: flex;
+  gap: 8px;
+}
+
+.modal-action-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #3e3e4e;
+  background-color: #262630;
+  color: #e0e0ec;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.modal-action-btn:hover {
+  background-color: #343442;
+}
+
+.modal-action-btn.danger {
+  border-color: #553338;
+  color: #e5989b;
+}
+
+.modal-action-btn.danger:hover {
+  background-color: #3a2226;
+}
+
+.modal-close {
+  background: #2e2e38;
+  color: #f0f0f5;
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.detail-header {
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.detail-header img {
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #141418;
+}
+
+.world-badge {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background: #2a2a35;
+  color: #c8c8d8;
+  border: 1px solid #3e3e4e;
+}
+
+.detail-name-row {
+  margin-top: 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #444452;
+  font-size: 1.4rem;
+}
+
+.detail-age {
+  font-size: 1rem;
+  font-weight: normal;
+  color: #a0a0b0;
+  margin-left: 6px;
+}
+
+/* 詳細のプロフィール表 */
+.profile-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 18px;
+  font-size: 0.9rem;
+}
+
+.profile-table th,
+.profile-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #2e2e38;
+  text-align: left;
+  vertical-align: top;
+}
+
+.profile-table th {
+  width: 32%;
+  color: #a0a0b5;
+  font-weight: normal;
+  background-color: #16161b;
+}
+
+.profile-table td {
+  color: #f0f0f5;
+}
+
+.detail-body {
+  line-height: 1.7;
+  white-space: pre-wrap;
+  margin-bottom: 22px;
+  font-size: 0.95rem;
+  color: #dcdce5;
+}
+
+/* Skeb・頂きものリンク一覧 */
+.detail-links {
+  margin-bottom: 22px;
+}
+
+.detail-links h3,
+.detail-gallery h3 {
+  font-size: 0.9rem;
+  letter-spacing: 0.06em;
+  margin-bottom: 10px;
+  color: #a0a0b0;
+}
+
+.links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.artwork-link-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: #16161c;
+  border: 1px solid #30303e;
+  text-decoration: none;
+  color: #f0f0f5;
+  transition: background-color 0.2s, border-color 0.2s, transform 0.15s;
+}
+
+.artwork-link-card:hover {
+  background-color: #20202a;
+  border-color: #55556c;
+  transform: translateY(-1px);
+}
+
+.artwork-link-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.artwork-link-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #f0f0f5;
+  word-break: break-word;
+}
+
+.artwork-link-credit {
+  font-size: 0.78rem;
+  color: #9e9eb2;
+}
+
+.artwork-link-arrow {
+  flex: 0 0 auto;
+  font-size: 0.85rem;
+  color: #8888a0;
+}
+
+/* ギャラリー */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.gallery-grid img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #222228;
+  cursor: pointer;
+  transition: transform 0.2s, opacity 0.2s;
+}
+
+.gallery-grid img:hover {
+  transform: scale(1.03);
+  opacity: 0.9;
+}
+
+/* ギャラリー拡大表示（左右矢印送り） */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+}
+
+.lightbox.hidden {
+  display: none;
+}
+
+.lightbox-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.92);
+}
+
+.lightbox-inner {
+  position: relative;
+  z-index: 201;
+  width: 100%;
+  max-width: 96vw;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lightbox-top {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.lightbox-counter {
+  font-size: 0.85rem;
+  color: #b8b8c8;
+  background: rgba(30, 30, 38, 0.85);
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.lightbox-close {
+  background: #2a2a35;
+  color: #f0f0f5;
+  border: 1px solid #444454;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+
+.lightbox-close:hover {
+  background: #3a3a48;
+}
+
+.lightbox-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 820px;
+}
+
+.lightbox-stage img {
+  max-width: 82vw;
+  max-height: 80vh;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #121215;
+  user-select: none;
+}
+
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid #4a4a5e;
+  background: rgba(24, 24, 30, 0.85);
+  color: #f0f0f5;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s, transform 0.15s;
+  z-index: 202;
+}
+
+.lightbox-nav:hover {
+  background: #363646;
+}
+
+.lightbox-nav.prev {
+  left: 4px;
+}
+
+.lightbox-nav.next {
+  right: 4px;
+}
+
+.lightbox-nav.hidden {
+  display: none;
+}
+
+
+
+
+
+.world-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.world-bar {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  white-space: nowrap;
+  flex: 1;
+  padding-bottom: 4px;
+}
+
+.world-menu-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.world-menu-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  cursor: pointer;
+}
+
+.world-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #181a20;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.world-menu[hidden] {
+  display: none;
+}
+
+.world-menu button {
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.world-menu button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.world-menu .danger {
+  color: #ff7b7b;
+}
