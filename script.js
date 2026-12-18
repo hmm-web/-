@@ -6,13 +6,34 @@ const STORAGE_BUCKET = "character-images";
 const LOCAL_CACHE_KEY = "sosaku_characters_supabase_cache_v1";
 
 // ★ここに自分の世界観（タブ名）を好きなだけ書く！
-const worlds = [
-  "世界観A",
-  "世界観B",
-  "世界観C"
+const WORLDS_CACHE_KEY = "sosaku_worlds_supabase_cache_v1";
+const defaultWorlds = [
+  { id: null, name: "世界観A", sortOrder: 1 },
+  { id: null, name: "世界観B", sortOrder: 2 },
+  { id: null, name: "世界観C", sortOrder: 3 }
 ];
 
-// サンプルデータ（DBが空のときに初期投入するよ）s
+function saveWorldsCache(list) {
+  try {
+    localStorage.setItem(WORLDS_CACHE_KEY, JSON.stringify(list));
+  } catch (e) {
+    console.warn("世界観キャッシュ保存スキップ:", e);
+  }
+}
+
+function loadWorldsCache() {
+  try {
+    const raw = localStorage.getItem(WORLDS_CACHE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {
+    console.warn("世界観キャッシュ読込失敗:", e);
+  }
+  return null;
+}
+
+let worlds = loadWorldsCache() || [...defaultWorlds];
+
+// サンプルデータ（DBが空のときに初期投入するよ）
 const defaultCharacters = [
   {
     name: "サンプルキャラ1",
@@ -907,6 +928,142 @@ resetStorageBtn.addEventListener("click", async () => {
   }
 });
 
-initWorlds();
-renderGrid();
-fetchCharactersFromSupabase();
+// --- 強制リセット＆確実に動く三本線メニュー ---
+(() => {
+  const WORLD_KEY = "sosaku_custom_worlds_v1";
+
+  // もし英語の残骸が入ってたら日本語に戻す（初回だけ）
+  try {
+    const raw = JSON.parse(localStorage.getItem(WORLD_KEY) || "null");
+    if (!Array.isArray(raw) || raw.length === 0) {
+      worlds.splice(0, worlds.length, "世界観A", "世界観B", "世界観C");
+      localStorage.setItem(WORLD_KEY, JSON.stringify(worlds));
+    }
+  } catch (_) {}
+
+  function saveWorlds() {
+    try {
+      localStorage.setItem(WORLD_KEY, JSON.stringify(worlds));
+    } catch (_) {}
+  }
+
+  // 既存の三本線wrapがあれば作り直す
+  document.getElementById("world-hamburger-wrap")?.remove();
+
+  if (!tabsContainer) return;
+  const parent = tabsContainer.parentElement;
+  if (!parent) return;
+
+  parent.style.display = "flex";
+  parent.style.alignItems = "center";
+  parent.style.gap = "8px";
+  parent.style.position = "relative";
+  tabsContainer.style.flex = "1";
+  tabsContainer.style.minWidth = "0";
+
+  const wrap = document.createElement("div");
+  wrap.id = "world-hamburger-wrap";
+  wrap.style.cssText = "position:relative;flex:0 0 auto;z-index:60;";
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "☰";
+  btn.style.cssText =
+    "width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:#22252e;color:#fff;cursor:pointer;";
+
+  const menu = document.createElement("div");
+  menu.style.cssText =
+    "display:none;position:fixed;top:auto;right:16px;z-index:9999;min-width:170px;padding:6px;border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:#181a20;box-shadow:0 12px 28px rgba(0,0,0,0.5);flex-direction:column;gap:2px;";
+
+  const positionMenu = () => {
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 6)}px`;
+    menu.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  };
+
+  const addItem = (label, danger, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.style.cssText = `padding:10px 12px;border:0;border-radius:8px;background:transparent;color:${danger ? "#ff7b7b" : "#fff"};text-align:left;cursor:pointer;`;
+    b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      menu.style.display = "none";
+      await fn();
+    });
+    menu.appendChild(b);
+  };
+
+  addItem("＋ 世界観を追加", false, async () => {
+    const name = prompt("新しい世界観の名前")?.trim();
+    if (!name || worlds.includes(name)) return;
+    worlds.push(name);
+    saveWorlds();
+    if (sb) {
+      await sb.from("worlds").upsert({ name, sort_order: worlds.length }, { onConflict: "name" });
+    }
+    currentWorld = name;
+    initWorlds();
+    renderGrid();
+  });
+
+  addItem("名前を変更", false, async () => {
+    if (currentWorld === "ALL") return alert("変更したい世界観タブを選んでね！");
+    const nextName = prompt(`「${currentWorld}」の新しい名前`, currentWorld)?.trim();
+    if (!nextName || nextName === currentWorld) return;
+    const oldName = currentWorld;
+    const i = worlds.indexOf(oldName);
+    if (i !== -1) worlds[i] = nextName;
+    characters.forEach((c) => {
+      if (c.world === oldName) c.world = nextName;
+    });
+    saveWorlds();
+    saveLocalCache(characters);
+    if (sb) {
+      await sb.from("worlds").update({ name: nextName }).eq("name", oldName);
+      await sb.from("characters").update({ world: nextName }).eq("world", oldName);
+    }
+    currentWorld = nextName;
+    initWorlds();
+    renderGrid();
+  });
+
+  addItem("削除", true, async () => {
+    if (currentWorld === "ALL") return alert("削除したい世界観タブを選んでね！");
+    const target = currentWorld;
+    if (!confirm(`「${target}」を削除する？（キャラは消えないよ）`)) return;
+    const i = worlds.indexOf(target);
+    if (i !== -1) worlds.splice(i, 1);
+    saveWorlds();
+    if (sb) {
+      await sb.from("worlds").delete().eq("name", target);
+    }
+    currentWorld = "ALL";
+    initWorlds();
+    renderGrid();
+  });
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = menu.style.display === "flex";
+    if (open) {
+      menu.style.display = "none";
+    } else {
+      positionMenu();
+      menu.style.display = "flex";
+    }
+  });
+
+document.querySelectorAll("#world-menu-btn, .world-menu-btn").forEach((el) => el.remove());
+
+  document.addEventListener("click", () => {
+    menu.style.display = "none";
+  });
+
+  wrap.appendChild(btn);
+  document.body.appendChild(menu);
+  parent.appendChild(wrap);
+
+  initWorlds();
+  renderGrid();
+})();
