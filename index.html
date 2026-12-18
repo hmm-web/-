@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>CHARACTER LIST</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <!-- ホーム画面に戻るボタン -->
+  <nav class="top-nav">
+    <a href="home.html" class="back-btn">← ホームへもどる</a>
+  </nav>
+
+  <header>
+    <h1>一覧</h1>
+  </header>
+
+  <!-- 世界観の切り替えタブ -->
+  <div id="world-tabs" class="world-tabs"></div>
+
+  <!-- キャラ追加・編集フォーム -->
+  <section id="add-chara-section" class="add-section" style="display: none;">
+    <div class="form-header">
+      <h2 id="form-title">キャラ追加</h2>
+      <button id="close-form-btn" type="button" class="icon-close-btn">×</button>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label>なまえ（必須）</label>
+        <input id="input-name" type="text" placeholder="例：レオン">
+      </div>
+      <div class="form-group">
+        <label>世界観（タブ）</label>
+        <select id="input-world"></select>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label>年齢</label>
+        <input id="input-age" type="text" placeholder="例：(21)">
+      </div>
+      <div class="form-group">
+        <label>誕生日</label>
+        <input id="input-birthday" type="text" placeholder="例：10月14日">
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label>身長</label>
+        <input id="input-height" type="text" placeholder="例：178cm">
+      </div>
+      <div class="form-group">
+        <label>一人称</label>
+        <input id="input-pronoun" type="text" placeholder="例：俺 / 私">
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>所属・職業</label>
+      <input id="input-role" type="text" placeholder="例：王立騎士団 / 学生">
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label>好きなもの</label>
+        <input id="input-likes" type="text" placeholder="例：甘いもの、読書">
+      </div>
+      <div class="form-group">
+        <label>苦手なもの</label>
+        <input id="input-dislikes" type="text" placeholder="例：早起き、雷">
+      </div>
+    </div>
+
+    <!-- アイコン画像＋正方形トリミング -->
+    <div class="form-group">
+      <label>アイコン画像（選んだあと位置・大きさを調整できるよ）</label>
+      <div class="photo-picker">
+        <label for="input-icon" class="photo-btn">写真を選ぶ</label>
+        <input id="input-icon" type="file" accept="image/*" class="hidden-file">
+        <span id="name-icon" class="photo-filename">選択されていません</span>
+      </div>
+
+      <!-- トリミング調整エリア -->
+      <div id="cropper-area" class="cropper-area" style="display: none;">
+        <p class="cropper-hint">ドラッグで位置移動・スライダーで拡大縮小</p>
+        <div id="crop-box" class="crop-box">
+          <img id="crop-preview-img" src="" alt="プレビュー" draggable="false">
+        </div>
+        <div class="crop-zoom-row">
+          <span>－</span>
+          <input id="crop-zoom" type="range" min="1" max="3" step="0.02" value="1">
+          <span>＋</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>キャラ画像（詳細の上に出る全身・立ち絵など）</label>
+      <div class="photo-picker">
+        <label for="input-main" class="photo-btn">写真を選ぶ</label>
+        <input id="input-main" type="file" accept="image/*" class="hidden-file">
+        <span id="name-main" class="photo-filename">選択されていません</span>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>ギャラリー画像（複数選択OK・編集時は後ろに追加）</label>
+      <div class="photo-picker">
+        <label for="input-gallery" class="photo-btn">写真を選ぶ</label>
+        <input id="input-gallery" type="file" accept="image/*" multiple class="hidden-file">
+        <span id="name-gallery" class="photo-filename">選択されていません</span>
+      </div>
+    </div>
+
+    <!-- Skeb・頂きものリンク入力欄 -->
+    <div class="form-group">
+      <label>Skeb・頂きもの・関連リンク（何個でも追加OK）</label>
+      <div id="link-inputs-list" class="link-inputs-list"></div>
+      <button id="add-link-row-btn" type="button" class="add-row-btn">＋ リンク枠を追加</button>
+    </div>
+
+    <div class="form-group">
+      <label>詳細（性格・設定・セリフなど自由記述）</label>
+      <textarea id="input-desc" rows="4" placeholder="自由な設定や口調サンプルなどを入力"></textarea>
+    </div>
+
+    <div class="form-actions">
+      <button id="save-chara-btn" type="button" class="primary-btn">一覧に追加する</button>
+      <button id="reset-storage-btn" type="button" class="secondary-btn">初期データに戻す</button>
+    </div>
+  </section>
+
+  <!-- キャラ一覧 -->
+  <main>
+    <div id="chara-grid" class="chara-grid"></div>
+  </main>
+
+  <!-- 詳細モーダル -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-overlay" id="modal-overlay"></div>
+    <div class="modal-content">
+      <div class="modal-top-actions">
+        <div class="modal-edit-group">
+          <button id="modal-edit-btn" type="button" class="modal-action-btn">編集する</button>
+          <button id="modal-delete-btn" type="button" class="modal-action-btn danger">削除</button>
+        </div>
+        <button id="modal-close" class="modal-close">×</button>
+      </div>
+
+      <div class="detail-header">
+        <img id="detail-img" src="" alt="キャラ画像">
+        <div id="detail-world-badge" class="world-badge"></div>
+        <h2 class="detail-name-row">
+          <span id="detail-name"></span>
+          <span id="detail-age" class="detail-age"></span>
+        </h2>
+      </div>
+
+      <table class="profile-table" id="profile-table">
+        <tbody id="profile-tbody"></tbody>
+      </table>
+
+      <div class="detail-body">
+        <p id="detail-desc"></p>
+      </div>
+
+      <!-- Skeb・頂きものリンク表示エリア -->
+      <div id="detail-links-section" class="detail-links" style="display: none;">
+        <h3>ARTWORKS & LINKS</h3>
+        <div id="links-list" class="links-list"></div>
+      </div>
+
+      <!-- ギャラリー表示エリア -->
+      <div id="detail-gallery-section" class="detail-gallery">
+        <h3>GALLERY</h3>
+        <div id="gallery-grid" class="gallery-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ギャラリー拡大表示（左右矢印送り対応） -->
+  <div id="lightbox" class="lightbox hidden">
+    <div id="lightbox-overlay" class="lightbox-overlay"></div>
+    <div class="lightbox-inner">
+      <div class="lightbox-top">
+        <span id="lightbox-counter" class="lightbox-counter">1 / 1</span>
+        <button id="lightbox-close" type="button" class="lightbox-close">×</button>
+      </div>
+      <div class="lightbox-stage">
+        <button id="lightbox-prev" type="button" class="lightbox-nav prev" aria-label="前の画像">‹</button>
+        <img id="lightbox-img" src="" alt="拡大画像">
+        <button id="lightbox-next" type="button" class="lightbox-nav next" aria-label="次の画像">›</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
