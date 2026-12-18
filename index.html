@@ -20,7 +20,17 @@
   </header>
 
   <!-- 世界観の切り替えタブ -->
-  <div id="world-tabs" class="world-tabs"></div>
+  <div class="world-header">
+  <div id="world-tabs" class="world-bar"></div>
+  <div class="world-menu-wrap">
+    <button type="button" id="world-menu-btn" class="world-menu-btn" aria-expanded="false" aria-controls="world-menu">☰</button>
+    <div id="world-menu" class="world-menu" hidden>
+      <button type="button" id="add-world-btn">＋ 世界観を追加</button>
+      <button type="button" id="rename-world-btn">名前を変更</button>
+      <button type="button" id="delete-world-btn" class="danger">削除</button>
+    </div>
+  </div>
+</div>
 
   <!-- キャラ追加・編集フォーム -->
   <section id="add-chara-section" class="add-section" style="display: none;">
